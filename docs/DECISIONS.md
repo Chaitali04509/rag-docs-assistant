@@ -144,3 +144,31 @@ Each chunk starts with the document title and its section path. It carries `doc_
 **Decision:** Converted HTML tables keep " | " between cells and "; " between rows, even where the table sits inside a Markdown table cell (`tutorial/metadata.md`). When the UI is built (Phase 5), citation snippets are shown as plain text, not rendered as Markdown.
 
 **Why:** The embedding model and the LLM read pipes fine, and it is one table in one file. The only place the extra pipes could do harm is a Markdown renderer, where a pipe-heavy line could turn into a broken table, so the UI avoids rendering snippets.
+
+## D-018: BM25 tokenizer and hybrid fusion (2026-12-27)
+
+**Decision:** BM25 (rank_bm25 0.2.2, Okapi defaults) runs over the same chunk text that is embedded. The tokenizer lowercases and splits on whitespace and punctuation, but keeps identifiers whole: a run of letters and digits joined by `_`, `.` or `-` is one token. Each such identifier also adds its parts and, for dotted IDs, its dotted prefixes, so `allow_credentials` → `allow_credentials, allow, credentials` and `PW.4.1` → `pw.4.1, pw, 4, 1, pw.4`. A query for `PW.4` therefore matches chunks about PW.4.1 and PW.4.4, and `800-218` matches as one token. Hybrid mode fuses the vector and BM25 lists with Reciprocal Rank Fusion, `1 / (60 + rank)` summed over the lists, using 20 candidates from each method for any `k` up to 20, so a smaller `k` is always a prefix of a larger one. BM25 returns only chunks that share a term with the query and never pads with zero-score chunks. The tokenized corpus is cached in `data/index/bm25.json` with a fingerprint of the chunk ids; ingest rebuilds it, and loading rebuilds it if the index has changed.
+
+**Why:** Plain word splitting breaks `allow_credentials` into two common words and `PW.4.1` into `pw`, `4` and `1`, so exact-identifier questions lose their strongest signal. Keeping the parts as well still matches prose like "allow credentials". RRF uses ranks only, so the very different score scales of cosine similarity and BM25 never need normalizing, and 60 is the constant from the original RRF paper, not a tuned value.
+
+## D-019: BGE query instruction is a config option, on by default (2026-12-27)
+
+**Decision:** `EMBED_QUERY_INSTRUCTION` controls the prefix added to queries before embedding. By default it is BGE's "Represent this sentence for searching relevant passages: "; an empty string turns it off. It is applied to queries only, never to chunks, so switching it needs no reindex. This refines D-015.
+
+**Why:** The model card for bge-small-en-v1.5 recommends the instruction for short queries that retrieve passages, says it is for queries only, and says v1.5 shows only a "slight degradation" without it, suggesting the choice be made by results on the task.
+
+**Smoke test (seed questions, not a tuning run):** with the instruction on, vector search has every expected source in the top 5 for all 9 answerable questions; with it off, 8 of 9 (the CSF 2.0 Core question misses PDF p.8). Hybrid has 8 of 9 either way, but misses different sides: on, the cross question loses `versions.md`; off, the CSF question loses p.8. The `versions.md` chunk that says to pin the fastapi version is raw vector rank 21 with the instruction and rank 5 without it. Ten questions cannot settle this, so the default stays as the model card recommends and the choice is measured in Phase 6 with the mode decision (D-020).
+
+## D-020: Retrieval mode and reranker are chosen in Phase 6 on the frozen set (2026-12-27)
+
+**Decision:** `RETRIEVAL_MODE` (vector, bm25, hybrid) and `RERANK` (cross-encoder/ms-marco-MiniLM-L-6-v2, rescoring the top 20 to the top 5) are config switches. The provisional defaults are hybrid, rerank off, `TOP_K` 5 and 20 candidates. They were set before any comparison was run. The final choice of mode, reranker and query instruction is made in Phase 6 on the frozen evaluation set. The 10 seed questions are the trusted core of that set; in Phase 3 they are only a smoke test (`scripts/compare_modes.py`), and no parameter is tuned to them.
+
+**Reranker input length:** the cross-encoder's max_seq_length is 512, and its vocabulary is the same as bge's (30,522 tokens), so chunk token counts carry over. Over all 6,890 seed-question × chunk pairs, the longest input is 486 tokens and none is truncated. The seed questions are 18-37 tokens long; a 450-token chunk plus `[CLS]`/`[SEP]` separators leaves room for questions up to about 60 tokens. Phase 4 should cap question length with that in mind.
+
+**Why:** Choosing on the same 10 questions used to judge the result would overfit to them and make the Phase 6 numbers meaningless.
+
+## D-021: Near-duplicate collapse and per-query score logging (2026-12-27)
+
+**Decision:** After ranking (and reranking), if two hits are adjacent chunks of the same section of the same document (chunk index differs by 1), the lower-ranked one is dropped and its id is recorded in the higher hit's `collapsed` list, and the result is then cut to `k`. Every `RetrievedChunk` carries its text, all metadata, each method's score and rank, and the final score. Every query logs one JSON `retrieval` event with mode, rerank, k, the number returned, the query length (not its text), total and per-step latency, the top-1 score, the gap between top-1 and top-2, the number collapsed and the chunk ids. There is no score threshold or "no answer" cutoff yet.
+
+**Why:** Adjacent chunks share 50 tokens of overlap and usually the same point, so two of them in a top 5 waste a slot. The top-1 score and gap are logged so Phase 6 can study an abstain rule with real data. The smoke test already shows that the RRF gap is nearly always 0.000-0.003 (fused scores are compressed), so any future threshold should use the vector or reranker score, not the RRF score.

@@ -1,6 +1,7 @@
 """Application settings, read from environment variables or a local .env file."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,20 @@ class Settings(BaseSettings):
     # Embedding: device "" picks CUDA, then MPS, then CPU.
     embed_device: str = ""
     embed_batch_size: int = 32
+    # Prepended to queries only, never to chunks, so changing it needs no reindex.
+    # Set EMBED_QUERY_INSTRUCTION="" to turn it off. See D-019.
+    embed_query_instruction: str = "Represent this sentence for searching relevant passages: "
+
+    # Retrieval. Provisional defaults; the final mode and reranker choice is made in
+    # Phase 6 on the frozen evaluation set (D-020).
+    retrieval_mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
+    top_k: int = 5
+    retrieval_candidates: int = 20  # depth of each ranked list before fusion
+    rrf_k: int = 60
+    rerank: bool = False
+    rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    rerank_candidates: int = 20
+    bm25_path: str = "data/index/bm25.json"
 
     # Chunk sizes in model tokens (BAAI/bge-small-en-v1.5 accepts at most 512). See D-013.
     chunk_max_tokens: int = 400
