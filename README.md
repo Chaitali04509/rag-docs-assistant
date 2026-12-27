@@ -12,4 +12,11 @@ make test    # run tests
 make run     # start the API on http://localhost:8000 (try /health)
 ```
 
+To build the corpus (not redistributed in this repo; see [docs/DECISIONS.md](docs/DECISIONS.md)):
+
+```bash
+make download-corpus   # fetch pinned files into data/raw/ and verify checksums
+make ingest            # load and clean; MODE=full to rebuild from scratch
+```
+
 Copy `.env.example` to `.env` and fill in the keys before using features that call the LLM.

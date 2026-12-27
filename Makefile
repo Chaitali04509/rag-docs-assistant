@@ -1,4 +1,4 @@
-.PHONY: setup run test lint format ingest eval docker-build
+.PHONY: setup run test lint format ingest download-corpus eval docker-build
 
 # uv creates .venv and installs the exact versions in uv.lock.
 setup:
@@ -20,8 +20,13 @@ format:
 	uv run ruff format .
 
 # Placeholders until the phase that implements them; they fail loudly instead of doing nothing.
+# MODE=full rebuilds from scratch; the default only processes new or changed files.
+MODE ?= incremental
 ingest:
-	@echo "make ingest is implemented in Phase 1" && exit 1
+	uv run python -m app.ingest --path data/raw --mode $(MODE)
+
+download-corpus:
+	uv run python scripts/download_corpus.py
 
 eval:
 	@echo "make eval is implemented in Phase 6" && exit 1

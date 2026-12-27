@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     llm_model: str = "claude-haiku-5-5"
     embed_model: str = "BAAI/bge-small-en-v1.5"
     chroma_dir: str = "data/index/chroma"
+    index_dir: str = "data/index"
+    corpus_manifest: str = "scripts/corpus_manifest.json"
 
 
 @lru_cache

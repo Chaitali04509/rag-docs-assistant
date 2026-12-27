@@ -10,6 +10,8 @@ dependencies = [
     "uvicorn[standard]==0.58.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
+    "pypdf==7.4.2",
+    "beautifulsoup4==4.15.0",
 ]
 
 [dependency-groups]
