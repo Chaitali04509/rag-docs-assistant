@@ -23,6 +23,7 @@ class RegistryEntry:
     chars: int
     # Entries written before cleaning was versioned load as 0, so they are reprocessed.
     cleaning_version: int = 0
+    chunks: int = 0
 
 
 class Registry:

@@ -67,14 +67,18 @@ def run_ingest(
     mode: Mode = Mode.INCREMENTAL,
     catalog: SourceCatalog | None = None,
     on_remove: Callable[[str], None] | None = None,
+    on_documents: Callable[[list[Document]], int] | None = None,
 ) -> IngestReport:
     """Ingest every supported file under root and update the registry.
 
-    on_remove(doc_id) is called before a changed file is re-added and when a file
-    disappears. Phase 2 uses it to delete the file's old chunks first.
+    For each new or changed file, on_remove(doc_id) deletes its old chunks first, then
+    on_documents(docs) chunks and indexes the new version and returns the chunk count.
+    on_remove is also called when a file disappears. The registry records a file only
+    after both succeed, so a failed file is retried on the next run.
     """
     catalog = catalog or SourceCatalog()
     remove = on_remove or (lambda _doc_id: None)
+    index = on_documents or (lambda _docs: 0)
     report = IngestReport()
     seen: set[str] = set()
 
@@ -102,8 +106,18 @@ def run_ingest(
             report.errors[source_path] = f"{type(exc).__name__}: {exc}"
             continue
 
-        if previous is not None:
-            remove(previous.doc_id)
+        try:
+            if previous is not None:
+                remove(previous.doc_id)
+            n_chunks = index(docs)
+        except Exception as exc:  # noqa: BLE001 - one bad file must not stop the run
+            logger.warning("Failed to index %s: %s", source_path, exc)
+            report.statuses[source_path] = Status.FAILED
+            report.errors[source_path] = f"{type(exc).__name__}: {exc}"
+            # Its old chunks may already be gone; forgetting the file forces a retry.
+            registry.entries.pop(source_path, None)
+            continue
+
         registry.entries[source_path] = RegistryEntry(
             doc_id=make_doc_id(source_path),
             content_hash=content_hash,
@@ -112,6 +126,7 @@ def run_ingest(
             units=len(docs),
             chars=sum(len(d.text) for d in docs),
             cleaning_version=CLEANING_VERSION,
+            chunks=n_chunks,
         )
         report.documents.extend(docs)
         if previous is None:
@@ -133,24 +148,23 @@ def run_ingest(
 
 
 def summary_table(registry: Registry, report: IngestReport) -> str:
-    """Documents and characters by file type for everything in the registry, plus run statuses."""
+    """Files, units, chunks and characters by file type for the whole registry."""
     totals: dict[str, list[int]] = {}
     for entry in registry.entries.values():
-        row = totals.setdefault(entry.file_type, [0, 0, 0])
+        row = totals.setdefault(entry.file_type, [0, 0, 0, 0])
         row[0] += 1
         row[1] += entry.units
-        row[2] += entry.chars
+        row[2] += entry.chunks
+        row[3] += entry.chars
 
-    header = f"{'Type':<6} {'Files':>6} {'Units':>7} {'Characters':>12}"
+    header = f"{'Type':<6} {'Files':>6} {'Units':>7} {'Chunks':>7} {'Characters':>12}"
     lines = [header, "-" * len(header)]
     for file_type in sorted(totals):
-        files, units, chars = totals[file_type]
-        lines.append(f"{file_type:<6} {files:>6} {units:>7} {chars:>12,}")
-    all_files = sum(r[0] for r in totals.values())
-    all_units = sum(r[1] for r in totals.values())
-    all_chars = sum(r[2] for r in totals.values())
+        files, units, chunks, chars = totals[file_type]
+        lines.append(f"{file_type:<6} {files:>6} {units:>7} {chunks:>7} {chars:>12,}")
+    sums = [sum(r[i] for r in totals.values()) for i in range(4)]
     lines.append("-" * len(header))
-    lines.append(f"{'total':<6} {all_files:>6} {all_units:>7} {all_chars:>12,}")
+    lines.append(f"{'total':<6} {sums[0]:>6} {sums[1]:>7} {sums[2]:>7} {sums[3]:>12,}")
     lines.append("Units: sections for md/html, pages for pdf, one per txt file.")
 
     run = ", ".join(f"{s.value} {report.count(s)}" for s in Status if report.count(s))

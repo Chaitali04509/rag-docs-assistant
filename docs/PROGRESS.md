@@ -48,4 +48,19 @@ Whole-corpus checks after the fixes:
 - PDF unit counts and page numbers are unchanged (48, 64, 32, 36 pages, numbered from 1). NFKC changed only the 402 ligature characters, all in AI 600-1.
 - Every raw prose line survives except 6 headings with no text of their own (kept in the section path).
 
-Next step: Phase 2 (chunking, embeddings, vector store), once the owner confirms the Phase 1 exit criteria.
+PR #2 merged on 2026-12-27.
+
+### 2026-12-27: Phase 2 (chunking, embeddings, vector store)
+
+Done:
+- `app/ingest/chunking.py`: token-based chunking with the model's tokenizer (max 400, cap 450 with prefix, min 150, overlap 50). See D-013 and D-014.
+- `app/retrieval/embeddings.py` and `app/retrieval/vector_store.py`: normalized sentence-transformers embeddings (CUDA, then MPS, then CPU) in a persistent cosine Chroma collection.
+- `app/ingest/indexer.py` implements the Phase 1 hook: a changed or removed file loses its old chunks before new ones are added. `python -m app.ingest` now chunks, embeds and stores.
+- `scripts/inspect_index.py` (`make inspect`): sizes, histogram, random chunks and top results for the seed questions.
+- torch (CPU-only on Linux), sentence-transformers and chromadb pinned (D-016). Tests use a fake embedder; `make test-slow` runs three tests against the real model.
+
+Full rebuild: 689 chunks from 799 units, median 332 tokens, max 450, none over the cap or the 512 limit, no code block split. About 15 s on the M5. Chunk ids and the registry are identical across two full rebuilds and an incremental run.
+
+Seed questions (vector search, top 3): the expected source appears for all 9 answerable questions. For the cross-document question only the SP 800-218 side appears, not `deployment/versions.md`. The unanswerable question's best score (0.700) is close to some answerable ones (0.742-0.745), so a fixed score threshold will not separate them by itself.
+
+Next step: Phase 3 (retrieval modes), once the owner confirms the Phase 2 exit criteria.

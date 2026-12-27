@@ -12,6 +12,9 @@ dependencies = [
     "pydantic-settings==2.16.4",
     "pypdf==7.4.2",
     "beautifulsoup4==4.15.0",
+    "torch==2.16.0",
+    "sentence-transformers==6.3.0",
+    "chromadb==1.5.9",
 ]
 
 [dependency-groups]
@@ -28,7 +31,9 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# Slow tests load the real embedding model; CI and `make test` skip them.
+addopts = "-q -m 'not slow'"
+markers = ["slow: loads the real embedding model (about 130 MB download)"]
 
 [tool.coverage.run]
 source = ["app"]
@@ -39,3 +44,13 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
+
+# CPU-only torch on Linux (CI, Docker). PyPI's default Linux wheel bundles CUDA libraries
+# (several GB) that this project never uses. macOS wheels are already CPU/MPS-only.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]

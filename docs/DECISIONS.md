@@ -104,3 +104,43 @@ The title of a Markdown file now comes from its first `#` heading even when that
 **Why:** Console markup made up most of some units, which wastes tokens and adds noise to embeddings. Ligatures stopped words like "difficulty" from matching a search. Without the version, incremental mode would have kept text cleaned by the old rules.
 
 **Known limit:** The six-heading gap noted in the Phase 1 check remains on purpose: headings with no text of their own are dropped as units, but they stay in the section path of the units below them.
+
+## D-013: Chunk sizes in model tokens (2026-12-27)
+
+**Decision:** Chunks are measured with the embedding model's own tokenizer, counting the `[CLS]` and `[SEP]` tokens. `BAAI/bge-small-en-v1.5` reports `max_seq_length` = 512 when loaded (dimension 384). Packing stops at 400 tokens, the hard cap is 450 tokens including the title and section prefix, short units are merged up to about 150 tokens, and chunks split from one unit overlap by up to 50 tokens. All four values are settings (`CHUNK_MAX_TOKENS`, `CHUNK_CAP_TOKENS`, `CHUNK_MIN_TOKENS`, `CHUNK_OVERLAP_TOKENS`), and the indexer refuses a cap above the model's limit.
+
+**Why:** The model silently truncates anything past 512 tokens, so the end of an over-long chunk would never be searchable. The spec's original 500-800 token target would have produced 346 chunks on this corpus, 240 of them over the limit. The 50-token margin under 512 absorbs small tokenizer differences.
+
+**Result on the corpus:** 689 chunks (354 Markdown, 180 PDF pages giving 335), median 332 tokens, maximum 450, none over the cap. 175 chunks combine several units. 30 stay under 150 tokens because both neighbours were too close to the cap to absorb them.
+
+**Phase 6 note:** The chunk-size experiment must stay under the model limit, for example 200, 350 and 450 tokens, instead of the spec's 300/600/900.
+
+## D-014: How chunks are formed (2026-12-27)
+
+**Decision:** Each loader unit (a Markdown section or a PDF page) is split on paragraph boundaries, or on line boundaries for PDF pages and tables. A paragraph that is still too long is split by sentences, then words. A fenced code block is never split unless it alone exceeds the cap. It is then split on line boundaries, each part keeps its fences, and the chunk is flagged `split_code` (none on this corpus). Overlap carries trailing prose (whole paragraphs or final sentences), never code. A short whole unit merges into its neighbour (another short unit or a piece of a split unit) if the result stays under the cap. A merged chunk keeps the first unit's `section`, `url` and `page`, plus `section_end` and `page_end`. Citations use `page` (the first page).
+
+Each chunk starts with the document title and its section path. It carries `doc_id`, `source_path`, `title`, `section`, `page`, `url`, `content_hash` and `cleaning_version`. Its id is `<doc_id>-<index>-<hash of text>`, which is identical across rebuilds (checked: two full rebuilds and an incremental run gave the same 689 ids).
+
+**Why:** Paragraph and line boundaries keep sentences, table rows and code intact. The title prefix gives every chunk context even when it is retrieved alone. Merging removes fragments like "First import `Cookie`:" that carry almost no meaning on their own.
+
+## D-015: Embeddings and vector store (2026-12-27)
+
+**Decision:** sentence-transformers encodes in batches of 32 with normalized vectors, on CUDA, then Apple MPS, then CPU (`EMBED_DEVICE` overrides). Queries get BGE's recommended instruction ("Represent this sentence for searching relevant passages: "); chunks do not. Chroma stores chunks in a persistent collection with cosine distance; the score shown is 1 − distance. The collection records the embedding model's name, and opening it with a different model fails with a hint to rebuild. Indexing a file deletes its old chunks by `doc_id` first, then upserts by `chunk_id`. A full rebuild drops the collection. If the registry has entries but the index is empty, incremental mode switches to a full rebuild.
+
+**Why:** Normalized vectors make cosine and dot product the same. The query instruction is how BGE models were trained for retrieval. Recording the model stops vectors from two different models being mixed in one index.
+
+**Measured:** a full rebuild of the corpus takes about 15 seconds on the M5 (MPS); an incremental run with nothing changed takes about 3 seconds.
+
+## D-016: CPU-only torch on Linux, and pinned ML libraries (2026-12-27)
+
+**Decision:** `pyproject.toml` takes `torch` from PyTorch's CPU wheel index on Linux and from PyPI on macOS. torch 2.16.0, sentence-transformers 6.3.0 and chromadb 1.5.9 are pinned exactly.
+
+**Why:** PyPI's default Linux torch wheel brings several GB of CUDA libraries that CI, Docker and Cloud Run never use. A plain `uv add` resolved sentence-transformers to 2.2.2 (and transformers 4.17), because it took the newest `tokenizers` first and backtracked. Asking for a current version resolves cleanly, so the versions are pinned explicitly.
+
+**Tests:** CI uses a small fake embedder and never downloads a model. Three tests marked `slow` (`make test-slow`) load the real model and check the 512 limit, the 384 dimension, that no fixture chunk exceeds the cap, and that vectors are normalized.
+
+## D-017: Table text and citation snippets (2026-12-27)
+
+**Decision:** Converted HTML tables keep " | " between cells and "; " between rows, even where the table sits inside a Markdown table cell (`tutorial/metadata.md`). When the UI is built (Phase 5), citation snippets are shown as plain text, not rendered as Markdown.
+
+**Why:** The embedding model and the LLM read pipes fine, and it is one table in one file. The only place the extra pipes could do harm is a Markdown renderer, where a pipe-heavy line could turn into a broken table, so the UI avoids rendering snippets.
