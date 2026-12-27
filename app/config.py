@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.ingest.chunking import ChunkingConfig
@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     rerank_candidates: int = 20
     bm25_path: str = "data/index/bm25.json"
+    # Hits sharing more than this fraction of tokens (or identical) count as duplicates (D-023).
+    dedupe_overlap: float = Field(0.9, gt=0, le=1)
 
     # Chunk sizes in model tokens (BAAI/bge-small-en-v1.5 accepts at most 512). See D-013.
     chunk_max_tokens: int = 400

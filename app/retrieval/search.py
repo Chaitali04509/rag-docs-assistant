@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
 from app.logging_utils import log_event
-from app.retrieval.bm25 import BM25Index
+from app.retrieval.bm25 import BM25Index, tokenize
 from app.retrieval.rerank import Reranker
 from app.retrieval.vector_store import VectorStore
 
@@ -30,7 +31,7 @@ class RetrievedChunk:
     score: float  # the score the final order is based on
     scores: dict[str, float] = field(default_factory=dict)  # vector, bm25, rrf, rerank
     ranks: dict[str, int] = field(default_factory=dict)  # 1-based rank in each list
-    collapsed: list[str] = field(default_factory=list)  # near-duplicates folded into this hit
+    duplicates: list[str] = field(default_factory=list)  # duplicate hits dropped for this one
 
 
 @dataclass
@@ -45,8 +46,8 @@ class RetrievalResult:
     top1_gap: float | None  # top-1 score minus top-2 score
 
     @property
-    def collapsed_count(self) -> int:
-        return sum(len(c.collapsed) for c in self.chunks)
+    def duplicate_count(self) -> int:
+        return sum(len(c.duplicates) for c in self.chunks)
 
 
 def reciprocal_rank_fusion(rankings: list[list[str]], k: int = 60) -> dict[str, float]:
@@ -58,24 +59,35 @@ def reciprocal_rank_fusion(rankings: list[list[str]], k: int = 60) -> dict[str, 
     return scores
 
 
-def is_adjacent_duplicate(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """Neighbouring chunks of one section share their overlap and mostly say the same thing."""
-    return (
-        a.get("doc_id") == b.get("doc_id")
-        and a.get("section") == b.get("section")
-        and abs(int(a.get("chunk_index", -9)) - int(b.get("chunk_index", -99))) == 1
-    )
+def token_overlap(a: str, b: str) -> float:
+    """Shared tokens over all tokens of both texts (multiset Jaccard, BM25 tokenizer).
+
+    Measured against both texts, not the shorter or longer one, so pages written from
+    one template with a single word swapped (header-param-models.md vs
+    query-param-models.md: 0.905 of the longer chunk's tokens) stay distinct.
+    """
+    ta, tb = Counter(tokenize(a)), Counter(tokenize(b))
+    union = sum((ta | tb).values())
+    return sum((ta & tb).values()) / union if union else 1.0
 
 
-def collapse_adjacent(chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
-    """Keep the higher-ranked of two adjacent chunks of the same section, recording the other."""
+def is_duplicate(a: str, b: str, threshold: float) -> bool:
+    """Identical text, or more than `threshold` shared tokens. Adjacency plays no part.
+
+    Phase 4's context builder uses this same definition (D-023).
+    """
+    return a.strip() == b.strip() or token_overlap(a, b) > threshold
+
+
+def dedupe(chunks: list[RetrievedChunk], threshold: float) -> list[RetrievedChunk]:
+    """Drop hits that duplicate a higher-ranked one, recording them on the kept hit."""
     kept: list[RetrievedChunk] = []
     for chunk in chunks:
-        owner = next((k for k in kept if is_adjacent_duplicate(k.metadata, chunk.metadata)), None)
+        owner = next((k for k in kept if is_duplicate(k.text, chunk.text, threshold)), None)
         if owner is None:
             kept.append(chunk)
         else:
-            owner.collapsed.append(chunk.chunk_id)
+            owner.duplicates.append(chunk.chunk_id)
     return kept
 
 
@@ -91,6 +103,7 @@ class Retriever:
         default_mode: SearchMode | str = SearchMode.HYBRID,
         default_k: int = 5,
         default_rerank: bool = False,
+        dedupe_overlap: float = 0.9,
     ) -> None:
         self.store = store
         self.bm25 = bm25
@@ -101,6 +114,7 @@ class Retriever:
         self.default_mode = SearchMode(default_mode)
         self.default_k = default_k
         self.default_rerank = default_rerank
+        self.dedupe_overlap = dedupe_overlap
 
     def search(
         self,
@@ -143,7 +157,7 @@ class Retriever:
             timings_ms={name: round(ms, 1) for name, ms in timings.items()},
             top1_score=_round(result.top1_score),
             top1_gap=_round(result.top1_gap),
-            collapsed=result.collapsed_count,
+            duplicates=result.duplicate_count,
             chunk_ids=[c.chunk_id for c in chunks],
         )
         return result
@@ -193,7 +207,7 @@ class Retriever:
             ordered = sorted(pool, key=lambda h: (-h.score, h.chunk_id))
             timings["rerank"] = (time.perf_counter() - t) * 1000
 
-        return collapse_adjacent(ordered)[:k]
+        return dedupe(ordered, self.dedupe_overlap)[:k]
 
     def _fill_missing(self, hits: list[RetrievedChunk]) -> None:
         """BM25 knows only chunk ids; fetch their text and metadata from the store."""

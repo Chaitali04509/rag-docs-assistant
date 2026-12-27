@@ -10,8 +10,10 @@ from app.retrieval.search import (
     RetrievedChunk,
     Retriever,
     SearchMode,
-    collapse_adjacent,
+    dedupe,
+    is_duplicate,
     reciprocal_rank_fusion,
+    token_overlap,
 )
 from app.retrieval.vector_store import VectorStore
 
@@ -122,23 +124,45 @@ def test_empty_query_returns_nothing(retriever: Retriever, query: str) -> None:
     assert result.chunks == [] and result.top1_score is None and result.top1_gap is None
 
 
-def test_adjacent_chunks_of_one_section_are_collapsed(retriever: Retriever) -> None:
+def test_adjacent_chunks_with_different_text_are_both_kept(retriever: Retriever) -> None:
+    # cors-0000 and cors-0001 are neighbours in one section but say different things.
     result = retriever.search("CORSMiddleware origins", k=5, mode="bm25")
     ids = [c.chunk_id for c in result.chunks]
-    assert ("cors-0000" in ids) != ("cors-0001" in ids)  # only one of the neighbours
-    owner = next(c for c in result.chunks if c.chunk_id in ("cors-0000", "cors-0001"))
-    assert owner.collapsed in (["cors-0000"], ["cors-0001"])
-    assert result.collapsed_count == 1
+    assert "cors-0000" in ids and "cors-0001" in ids
+    assert result.duplicate_count == 0
 
 
-def test_collapse_ignores_other_sections_and_distant_chunks() -> None:
-    def hit(cid, doc, section, index):
-        meta = {"doc_id": doc, "section": section, "chunk_index": index}
-        return RetrievedChunk(cid, "t", meta, 1.0)
+def test_true_duplicates_are_collapsed(tmp_path: Path, fake_embedder) -> None:
+    text = "the lifespan event runs startup code before the app takes requests and " * 3
+    store = VectorStore(tmp_path / "chroma", fake_embedder)
+    store.upsert([
+        make_chunk("a", "Events", 0, None, text),
+        make_chunk("b", "Events", 4, None, text),  # identical text, another document
+        make_chunk("c", "Lifespan", 0, None, text + "today"),  # 36 of 37 tokens shared
+        make_chunk("d", "Other", 0, None, "background tasks run after the response"),
+    ])  # fmt: skip
+    retriever = Retriever(store, load_bm25(store, tmp_path / "bm25.json"))
+    result = retriever.search("lifespan startup code requests", k=5, mode="vector")
+    kept = [c for c in result.chunks if c.chunk_id in ("a-0000", "b-0004", "c-0000")]
+    assert len(kept) == 1
+    assert sorted(kept[0].duplicates + [kept[0].chunk_id]) == ["a-0000", "b-0004", "c-0000"]
+    assert result.duplicate_count == 2
+    assert "d-0000" in [c.chunk_id for c in result.chunks]
 
-    chunks = [hit("a0", "a", "S", 0), hit("a2", "a", "S", 2), hit("a1x", "a", "T", 1),
-              hit("b1", "b", "S", 1)]  # fmt: skip
-    assert [c.chunk_id for c in collapse_adjacent(chunks)] == ["a0", "a2", "a1x", "b1"]
+
+def test_duplicate_threshold_is_strict_and_symmetric() -> None:
+    base = " ".join(f"w{i}" for i in range(19))
+    near = base + " extra"  # 19 shared of 20 distinct tokens: 0.95
+    assert token_overlap(base, near) == token_overlap(near, base) == pytest.approx(0.95)
+    assert is_duplicate(base, near, 0.9) and not is_duplicate(base, near, 0.95)
+    assert is_duplicate(base, " " + base + "\n", 1.0)  # identical text always counts
+    assert not is_duplicate(base, near, 1.0)
+
+    def hit(cid: str, text: str) -> RetrievedChunk:
+        return RetrievedChunk(cid, text, {}, 1.0)
+
+    kept = dedupe([hit("1", base), hit("2", "something else"), hit("3", near)], 0.9)
+    assert [c.chunk_id for c in kept] == ["1", "2"] and kept[0].duplicates == ["3"]
 
 
 def test_rerank_reorders_the_candidates(retriever: Retriever) -> None:

@@ -52,4 +52,5 @@ def build_retriever(settings: Settings, embedder: Embedder | None = None) -> Ret
         default_mode=settings.retrieval_mode,
         default_k=settings.top_k,
         default_rerank=settings.rerank,
+        dedupe_overlap=settings.dedupe_overlap,
     )

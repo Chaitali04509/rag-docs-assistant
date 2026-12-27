@@ -102,16 +102,16 @@ def presence(source: str, chunks: list[RetrievedChunk]) -> str:
 
 
 def evidence_rank(result: RetrievalResult, check: Check, store_get) -> str:
-    """Rank of the first hit whose text (or a chunk collapsed into it) has the evidence."""
-    collapsed_ids = [cid for c in result.chunks for cid in c.collapsed]
-    collapsed_texts = store_get(collapsed_ids) if collapsed_ids else {}
+    """Rank of the first hit whose text (or a duplicate dropped for it) has the evidence."""
+    dup_ids = [cid for c in result.chunks for cid in c.duplicates]
+    dup_texts = store_get(dup_ids) if dup_ids else {}
     for rank, chunk in enumerate(result.chunks, start=1):
         if check(chunk):
             return str(rank)
-        for cid in chunk.collapsed:
-            text, meta = collapsed_texts[cid]
+        for cid in chunk.duplicates:
+            text, meta = dup_texts[cid]
             if check(RetrievedChunk(cid, text, meta, 0)):
-                return f"{rank} (collapsed: {cid})"
+                return f"{rank} (duplicate: {cid})"
     return "not found"
 
 
@@ -160,12 +160,12 @@ def main() -> None:
                       f"{result.latency_ms:.0f} ms")  # fmt: skip
                 for rank, c in enumerate(result.chunks, start=1):
                     mark = "*" if source != "NONE" and expected_hit(source, c) else " "
-                    note = f"  [collapsed {', '.join(c.collapsed)}]" if c.collapsed else ""
+                    note = f"  [duplicates {', '.join(c.duplicates)}]" if c.duplicates else ""
                     print(f"   {mark}{rank}. {location(c.metadata)}  ({score_text(c)}){note}")
             if n in EVIDENCE:
                 for name, check in EVIDENCE[n]:
                     rank = evidence_rank(deep, check, retriever.store.get)
-                    row.append(f"{name}: {rank.split(' (')[0]}{'c' if '(' in rank else ''}")
+                    row.append(f"{name}: {rank.split(' (')[0]}{'d' if '(' in rank else ''}")
                     if verbose:
                         print(f"      evidence in top {EVIDENCE_DEPTH} - {name}: rank {rank}")
 
@@ -182,7 +182,7 @@ def main() -> None:
     embedder.query_instruction = instruction
 
     print(f"\n{'question':<9}{'mode':<20}{'expected source in top 5':<36}{'top1':>7}{'gap':>7}"
-          "  evidence rank in top 20 (c = via a collapsed neighbour)")  # fmt: skip
+          "  evidence rank in top 20 (d = via a dropped duplicate)")  # fmt: skip
     for (label, q), row in sorted(summary.items(), key=lambda kv: int(kv[0][1][1:])):
         expect, top1, gap, *evidence = row
         print(f"{q:<9}{label:<20}{expect:<36}{top1:>7}{gap:>7}  {'; '.join(evidence)}")

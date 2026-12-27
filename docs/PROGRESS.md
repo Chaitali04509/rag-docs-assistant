@@ -69,15 +69,15 @@ PR #3 merged on 2026-12-27.
 
 Done:
 - `app/retrieval/bm25.py`: BM25 with an identifier-preserving tokenizer, cached in `data/index/bm25.json` and rebuilt by ingest (D-018).
-- `app/retrieval/search.py`: `Retriever` with vector, bm25 and hybrid (RRF, k=60) modes, an optional cross-encoder reranker (top 20 → top 5), adjacent-chunk collapse, and a JSON log line per query with latency, top-1 score and gap (D-020, D-021).
+- `app/retrieval/search.py`: `Retriever` with vector, bm25 and hybrid (RRF, k=60) modes, an optional cross-encoder reranker (top 20 → top 5), removal of genuinely duplicated hits, and a JSON log line per query with latency, top-1 score and gap (D-020, D-021, D-023).
 - `app/retrieval/rerank.py`, `app/retrieval/factory.py`, retrieval settings in `app/config.py`, and the query instruction as a config option (D-019).
 - `scripts/compare_modes.py` (`make compare`): top 5 per mode for the seed questions, chunk-level evidence ranks, and instruction on/off.
-- Tests: fusion on toy lists, k results per mode, empty queries, metadata, collapse, rerank, logging, tokenizer cases, the BM25 cache, and query-only instruction. One slow test loads the real reranker.
+- Tests: fusion on toy lists, k results per mode, empty queries, metadata, neighbours kept and duplicates dropped, rerank, logging, tokenizer cases, the BM25 cache, and query-only instruction. One slow test loads the real reranker.
 
 Reranker input length: max 486 tokens over all seed-question × chunk pairs, limit 512, nothing truncated.
 
-Smoke test on the seed questions (not tuning; the choice is made in Phase 6, D-020). Expected sources in the top 5, counting both sides of the two-source questions, out of 9 answerable questions: vector 9, bm25 6, hybrid 8, hybrid + rerank 7; with the instruction off, vector 8 and hybrid 8. Median latency on the M5 after model load: bm25 2 ms, vector 5 ms, hybrid 7 ms, hybrid + rerank 98 ms.
+Smoke test on the seed questions (not tuning; the choice is made in Phase 6, D-020). Expected sources in the top 5, counting both sides of the two-source questions, out of 9 answerable questions (final, after D-022 and D-023): vector 9, bm25 7, hybrid 8, hybrid + rerank 8; with the instruction off, vector 8 and hybrid 8. Median latency on the M5 after model load: bm25 2 ms, vector 5 ms, hybrid 7 ms, hybrid + rerank 98 ms.
 
-BM25 review before merge: switched to Lucene's idf, because rank_bm25's floor made very common words outweigh rarer ones (D-022). The smoke-test expected-source results are unchanged. The CSF 2.0 misses (bm25, hybrid + rerank, vector without the instruction) all come from the adjacent-chunk collapse dropping the p.8 chunk that holds the answer. The collapse rule needs the owner's decision.
+BM25 review before merge: switched to Lucene's idf, because rank_bm25's floor made very common words outweigh rarer ones (D-022). The adjacent-chunk collapse was dropping the CSF 2.0 answer chunk (p.8); it was replaced by a dedupe of genuinely duplicated text only (more than 90% shared tokens, D-023), which never fires on this corpus. Neighbour expansion is a Phase 6 experiment.
 
 Next step: Phase 4 (generation), once the owner confirms the Phase 3 exit criteria.
