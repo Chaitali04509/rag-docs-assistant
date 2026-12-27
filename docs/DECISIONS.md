@@ -54,3 +54,53 @@ Raw files live in data/raw/ and are git-ignored. The repo commits only a corpus 
 **Decision:** `.env.example` and the settings default use `claude-haiku-5-5` for development. A stronger model will answer and judge in Phase 6 evaluation, chosen there.
 
 **Why:** The spec asks for a small, fast model during development. The model is read from `LLM_MODEL`, so changing it needs no code change.
+
+## D-007: Corpus manifest and download script (2026-12-26)
+
+**Decision:** `scripts/corpus_manifest.json` pins the FastAPI docs to commit `a2041abb…` (the `tutorial` and `deployment` folders) and lists each NIST PDF with its DOI, direct URL and SHA-256. `scripts/download_corpus.py` downloads missing files, then verifies the FastAPI file count and every PDF checksum. A PDF that cannot be downloaded can be placed in `data/raw/nist/` by hand and checked with `--verify`.
+
+**Why:** The raw files are not redistributed (D-001), so the repo needs a reproducible way to rebuild exactly the same corpus. Checksums catch a silently changed edition. The two DOIs resolve to nvlpubs.nist.gov URLs, which are recorded directly. NIST's server rejects requests without a user agent, so the script sends one.
+
+## D-008: One Document per section or page (2026-12-26)
+
+**Decision:** Loaders split Markdown and HTML into one `Document` per heading section, and PDFs into one per page. A text file is one `Document`. All units of a file share its `doc_id` (hash of the path) and `content_hash` (hash of the file's bytes).
+
+**Why:** `section` and `page` are only meaningful per unit, and citations need both. Sharing `doc_id` and `content_hash` lets ingestion skip or replace a file as a whole. Phase 2 chunking splits units further if they are too long.
+
+## D-009: Cleaning rules (2026-12-26)
+
+**Decision:** FastAPI include markers (`{* … *}`) and wrapper `<div>` lines are removed, heading anchors (`{ #id }`) become URL fragments, admonitions and tabs (`/// tip`, `//// tab | Python`) become a short label line, and `<abbr>` becomes "text (title)". Fenced code blocks are never changed. In PDFs, lines that appear among the top or bottom three lines of at least half the pages (digits masked, so page numbers match) are removed as headers and footers.
+
+**Why:** The markers point to code files that are not in the corpus, and the markup means nothing outside the docs site. Masking digits catches "Page 6" and bare page numbers without a list of patterns per PDF.
+
+## D-010: Citation URLs and PDF sections (2026-12-26)
+
+**Decision:** FastAPI sections link to the docs site with the heading anchor (for example `https://fastapi.tiangolo.com/tutorial/query-params/#defaults`). PDF pages link to the PDF URL with `#page=N`, 1-based. A PDF page's `section` comes from the PDF's bookmarks: the first bookmark that starts on the page, or else the latest one before it.
+
+**Why:** These are the links a reader would actually open. Bookmarks are written by the publisher and are more reliable than guessing headings from font sizes.
+
+**Known limit:** The section is per page. A page where a new section starts partway down is filed under that section, even though its first lines belong to the previous one (for example AI 600-1 page 11).
+
+## D-011: Document registry until the vector store exists (2026-12-26)
+
+**Decision:** Ingestion records each file's `doc_id`, `content_hash`, type, title, unit count and character count in `data/index/documents.json`. Incremental mode skips files whose hash is unchanged, re-loads changed files, and drops files that disappeared. The pipeline calls an `on_remove(doc_id)` hook before re-adding a changed file or after a file disappears. Full mode re-loads everything.
+
+**Why:** Phase 2 adds chunks and Chroma. The hook is where it will delete a file's old chunks before writing new ones. The registry has sorted keys and no timestamps, so a run that changes nothing leaves it byte-identical, which makes idempotency easy to test.
+
+## D-012: Cleaning version 2 (2026-12-27)
+
+**Decision:** A spot-check against the raw files led to five changes to the cleaning rules in D-009:
+
+1. In `console` code blocks only, terminal-rendering tags (`<font>`, `<span>`, `<u>`, `<b>` and similar) are removed and HTML entities decoded. Every other code block stays byte-identical to the source.
+2. PDF text, bookmark titles and the PDF title are normalized with Unicode NFKC, which turns ligature glyphs (ﬁ, ﬀ, ﬂ, ﬃ) into plain letters. Markdown is not normalized.
+3. `<abbr>` and `<dfn>` titles are expanded whether they use double or single quotes.
+4. Section names and titles drop `*` and backticks. The heading line inside the text keeps its Markdown.
+5. HTML left in Markdown prose becomes plain text: tables become `a | b` rows joined by `; ` (so a table inside a Markdown table cell stays on one line), `<code>` becomes backticks, links become Markdown links, `<img>` keeps non-empty alt text and is otherwise dropped, `<details>` and `<summary>` keep their text, and entities are decoded. Inline backtick code is never changed.
+
+The title of a Markdown file now comes from its first `#` heading even when that section has no text of its own. Before, two files (`manually.md`, `body-updates.md`) were titled with their filename.
+
+`CLEANING_VERSION` (now 2) is stored in each registry entry. Incremental ingestion treats a file as unchanged only when both its content hash and its cleaning version match, so changing the rules reprocesses every file once.
+
+**Why:** Console markup made up most of some units, which wastes tokens and adds noise to embeddings. Ligatures stopped words like "difficulty" from matching a search. Without the version, incremental mode would have kept text cleaned by the old rules.
+
+**Known limit:** The six-heading gap noted in the Phase 1 check remains on purpose: headings with no text of their own are dropped as units, but they stay in the section path of the units below them.
