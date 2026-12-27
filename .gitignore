@@ -226,3 +226,7 @@ __marimo__/
 data/raw/
 data/index/
 .env
+
+# macOS and Office clutter
+.DS_Store
+~$*
