@@ -223,9 +223,12 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Local data, indexes and secrets
-data/raw/
-data/index/
+data/
 .env
+
+# OS and editor clutter
+.DS_Store
+~$*
 
 # macOS and Office clutter
 .DS_Store

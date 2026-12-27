@@ -24,3 +24,33 @@ Raw files live in data/raw/ and are git-ignored. The repo commits only a corpus 
 - Some FastAPI pages contain include markers that point to code files not downloaded. They are stripped during cleaning.
 - Evaluation scores apply only to this corpus and should not be generalized.
 - NIST states AI RMF 1.0 is being revised, so the version here is a snapshot.
+
+## D-002: Development environment (2026-12-26)
+
+**Decision:** Target an Apple M5 MacBook (arm64) with Python 3.11.18. Everything must also run on CPU only.
+
+**Why:** This is the owner's laptop. CPU-only keeps the project portable to CI runners and Cloud Run, which have no GPU.
+
+## D-003: uv for environments and locking (2026-12-26)
+
+**Decision:** Use uv (0.14) to manage `.venv`. Direct dependencies are pinned exactly in `pyproject.toml`, and `uv.lock` pins the full tree. `make setup` runs `uv sync --frozen`.
+
+**Why:** The existing `.venv` was already created by uv. The lock file gives the same install on a fresh clone, in CI and in Docker, and uv is fast enough that CI does not need extra caching tricks.
+
+## D-004: Add dependencies per phase (2026-12-26)
+
+**Decision:** Phase 0 pins only what it uses (FastAPI, Uvicorn, Pydantic, pydantic-settings, plus pytest, pytest-cov, ruff, pre-commit and httpx2 for development). Each later phase adds and pins its own libraries.
+
+**Why:** Pinning the whole stack up front would mean guessing versions for code that does not exist yet, and would make every CI run install heavy packages (torch, ChromaDB) that the current phase does not need.
+
+## D-005: httpx2 for the test client (2026-12-26)
+
+**Decision:** Use `httpx2` rather than `httpx` as the test client backend.
+
+**Why:** Starlette marks `httpx` with its test client as deprecated and recommends `httpx2`.
+
+## D-006: Default LLM model (2026-12-26)
+
+**Decision:** `.env.example` and the settings default use `claude-haiku-5-5` for development. A stronger model will answer and judge in Phase 6 evaluation, chosen there.
+
+**Why:** The spec asks for a small, fast model during development. The model is read from `LLM_MODEL`, so changing it needs no code change.
