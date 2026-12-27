@@ -5,3 +5,5 @@
 - Add questions about numbers or tables in the PDFs.
 - Add questions with ambiguous wording.
 - The seed file is the trusted core of the set. Do not edit or drop seed questions without asking the owner.
+
+- Q7 (six CSF Functions): p.8 is the primary source (the list). p.10 only names the six Functions in a prose paragraph, so a retrieval that finds only p.10 scores as "partial", not a full hit.

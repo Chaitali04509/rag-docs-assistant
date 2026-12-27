@@ -5,7 +5,7 @@ fastapi | How do I allow my React frontend on another origin to call my API, and
 fastapi | Which library does the tutorial use to create and verify JWT access tokens, and how are user passwords stored? | tutorial/security/oauth2-jwt.md
 fastapi | If I deploy on a Kubernetes cluster, should each container run Uvicorn with multiple workers or a single process, and why? | deployment/docker.md + deployment/server-workers.md
 nist | What are the four functions of the AI RMF Core, and which one is cross-cutting? | NIST AI 100-1, PDF p.25 (also p.5)
-nist | What are the six Functions of the Cybersecurity Framework 2.0 Core? | NIST CSWP 29, PDF p.8
+nist | What are the six Functions of the Cybersecurity Framework 2.0 Core? | NIST CSWP 29, PDF p.8 (list); also p.10 (names all six in prose)
 nist | What does "confabulation" mean in the Generative AI Profile? | NIST AI 600-1, PDF p.10 (also p.8)
 cross | What does FastAPI recommend about pinning the fastapi version, and which SSDF practice covers acquiring and verifying third-party software components? | deployment/versions.md + NIST SP 800-218 PW.4 (PW.4.1, PW.4.4), PDF p.21-22
 unanswerable | How do I add rate limiting to a FastAPI endpoint so a client gets HTTP 429 after too many requests? | NONE
