@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from app.ingest.cleaning import CLEANING_VERSION
 from app.ingest.loaders import LOADERS, load_file
 from app.ingest.models import Document, make_content_hash, make_doc_id
 from app.ingest.registry import Registry, RegistryEntry
@@ -25,7 +26,7 @@ class Status(StrEnum):
     NEW = "new"
     CHANGED = "changed"
     UNCHANGED = "unchanged"
-    REPROCESSED = "reprocessed"  # full mode, content unchanged
+    REPROCESSED = "reprocessed"  # content unchanged; full mode or new cleaning version
     REMOVED = "removed"
     FAILED = "failed"
 
@@ -82,7 +83,12 @@ def run_ingest(
         seen.add(source_path)
         content_hash = make_content_hash(path.read_bytes())
         previous = registry.entries.get(source_path)
-        unchanged = previous is not None and previous.content_hash == content_hash
+        # A file is unchanged only if its bytes and the cleaning rules are both the same.
+        unchanged = (
+            previous is not None
+            and previous.content_hash == content_hash
+            and previous.cleaning_version == CLEANING_VERSION
+        )
         if mode == Mode.INCREMENTAL and unchanged:
             report.statuses[source_path] = Status.UNCHANGED
             continue
@@ -105,11 +111,13 @@ def run_ingest(
             title=docs[0].title if docs else path.stem,
             units=len(docs),
             chars=sum(len(d.text) for d in docs),
+            cleaning_version=CLEANING_VERSION,
         )
         report.documents.extend(docs)
         if previous is None:
             report.statuses[source_path] = Status.NEW
-        elif unchanged:
+        elif previous.content_hash == content_hash:
+            # Same bytes: full mode, or the cleaning rules changed.
             report.statuses[source_path] = Status.REPROCESSED
         else:
             report.statuses[source_path] = Status.CHANGED

@@ -98,3 +98,41 @@ def test_cli_prints_summary(corpus: Path, tmp_path: Path, capsys: pytest.Capture
 
 def test_cli_rejects_missing_folder(tmp_path: Path) -> None:
     assert main(["--path", str(tmp_path / "nope")]) == 2
+
+
+def test_new_cleaning_version_reprocesses_then_settles(
+    corpus: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.ingest import pipeline
+
+    registry_path = tmp_path / "index/documents.json"
+    monkeypatch.setattr(pipeline, "CLEANING_VERSION", 1)
+    ingest(corpus, registry_path)
+
+    monkeypatch.setattr(pipeline, "CLEANING_VERSION", 2)
+    removed: list[str] = []
+    report, registry = ingest(corpus, registry_path, removed=removed)
+    assert report.count(Status.REPROCESSED) == 4
+    assert len(removed) == 4
+    assert {e.cleaning_version for e in registry.entries.values()} == {2}
+
+    after = registry_path.read_bytes()
+    report, _ = ingest(corpus, registry_path)
+    assert report.count(Status.UNCHANGED) == 4
+    assert registry_path.read_bytes() == after
+
+
+def test_registry_entries_without_cleaning_version_are_reprocessed(
+    corpus: Path, tmp_path: Path
+) -> None:
+    import json
+
+    registry_path = tmp_path / "index/documents.json"
+    ingest(corpus, registry_path)
+    data = json.loads(registry_path.read_text())
+    for entry in data["documents"].values():
+        del entry["cleaning_version"]  # a registry written before versioning
+    registry_path.write_text(json.dumps(data))
+
+    report, _ = ingest(corpus, registry_path)
+    assert report.count(Status.REPROCESSED) == 4

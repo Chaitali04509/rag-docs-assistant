@@ -86,3 +86,21 @@ Raw files live in data/raw/ and are git-ignored. The repo commits only a corpus 
 **Decision:** Ingestion records each file's `doc_id`, `content_hash`, type, title, unit count and character count in `data/index/documents.json`. Incremental mode skips files whose hash is unchanged, re-loads changed files, and drops files that disappeared. The pipeline calls an `on_remove(doc_id)` hook before re-adding a changed file or after a file disappears. Full mode re-loads everything.
 
 **Why:** Phase 2 adds chunks and Chroma. The hook is where it will delete a file's old chunks before writing new ones. The registry has sorted keys and no timestamps, so a run that changes nothing leaves it byte-identical, which makes idempotency easy to test.
+
+## D-012: Cleaning version 2 (2026-12-27)
+
+**Decision:** A spot-check against the raw files led to five changes to the cleaning rules in D-009:
+
+1. In `console` code blocks only, terminal-rendering tags (`<font>`, `<span>`, `<u>`, `<b>` and similar) are removed and HTML entities decoded. Every other code block stays byte-identical to the source.
+2. PDF text, bookmark titles and the PDF title are normalized with Unicode NFKC, which turns ligature glyphs (ﬁ, ﬀ, ﬂ, ﬃ) into plain letters. Markdown is not normalized.
+3. `<abbr>` and `<dfn>` titles are expanded whether they use double or single quotes.
+4. Section names and titles drop `*` and backticks. The heading line inside the text keeps its Markdown.
+5. HTML left in Markdown prose becomes plain text: tables become `a | b` rows joined by `; ` (so a table inside a Markdown table cell stays on one line), `<code>` becomes backticks, links become Markdown links, `<img>` keeps non-empty alt text and is otherwise dropped, `<details>` and `<summary>` keep their text, and entities are decoded. Inline backtick code is never changed.
+
+The title of a Markdown file now comes from its first `#` heading even when that section has no text of its own. Before, two files (`manually.md`, `body-updates.md`) were titled with their filename.
+
+`CLEANING_VERSION` (now 2) is stored in each registry entry. Incremental ingestion treats a file as unchanged only when both its content hash and its cleaning version match, so changing the rules reprocesses every file once.
+
+**Why:** Console markup made up most of some units, which wastes tokens and adds noise to embeddings. Ligatures stopped words like "difficulty" from matching a search. Without the version, incremental mode would have kept text cleaned by the old rules.
+
+**Known limit:** The six-heading gap noted in the Phase 1 check remains on purpose: headings with no text of their own are dropped as units, but they stay in the section path of the units below them.

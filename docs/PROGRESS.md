@@ -30,14 +30,22 @@ Done:
 - `python -m app.ingest --path data/raw --mode full|incremental` (also `make ingest`, `make ingest MODE=full`).
 - Tests on tiny fixtures only; the PDF fixture is generated in the test run.
 
-Full-corpus run (`--mode full`, about 1.6 s):
+Spot-check and cleaning v2 (2026-12-27): comparing cleaned units with the raw files found leftover HTML in console blocks and prose, PDF ligatures (ﬁ, ﬀ, ﬂ, ﬃ), `<dfn>` titles in single quotes, Markdown in section names, and two files titled by filename because their H1 was followed directly by an H2. All fixed (D-012), with a fixture test for each. `CLEANING_VERSION` is now 2.
+
+Full-corpus run after the fixes:
 
 | Type | Files | Units | Characters |
 | --- | --- | --- | --- |
-| md | 60 | 619 | 369,915 |
-| pdf | 4 | 180 | 430,955 |
-| total | 64 | 799 | 800,870 |
+| md | 60 | 619 | 358,016 |
+| pdf | 4 | 180 | 431,379 |
+| total | 64 | 799 | 789,395 |
 
-Units are sections for Markdown and pages for PDFs. A second incremental run reported 64 unchanged and left the registry byte-identical.
+Units are sections for Markdown and pages for PDFs. The first incremental run after the version bump reprocessed all 64 files; the second reported 64 unchanged and left the registry byte-identical.
+
+Whole-corpus checks after the fixes:
+- No unit contains any of 27 leftover patterns (site markers, HTML tags, HTML entities, ligature characters).
+- All 808 lines in the 209 fenced code blocks match the raw files: the 172 non-console blocks byte-for-byte, the 37 console blocks after tag stripping and entity decoding.
+- PDF unit counts and page numbers are unchanged (48, 64, 32, 36 pages, numbered from 1). NFKC changed only the 402 ligature characters, all in AI 600-1.
+- Every raw prose line survives except 6 headings with no text of their own (kept in the section path).
 
 Next step: Phase 2 (chunking, embeddings, vector store), once the owner confirms the Phase 1 exit criteria.

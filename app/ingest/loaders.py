@@ -12,7 +12,9 @@ from pypdf import PdfReader
 from app.ingest.cleaning import (
     FENCE,
     clean_fastapi_markdown,
+    clean_pdf_text,
     normalize_whitespace,
+    plain_heading,
     split_heading_anchor,
     strip_repeated_edges,
 )
@@ -48,8 +50,10 @@ def load_pdf(
     data = path.read_bytes()
     reader = PdfReader(path)
     meta_title = reader.metadata.title if reader.metadata else None
-    doc_title = title or (meta_title or "").strip() or path.stem
-    pages = strip_repeated_edges([page.extract_text() or "" for page in reader.pages])
+    doc_title = title or clean_pdf_text(meta_title or "").strip() or path.stem
+    pages = strip_repeated_edges(
+        [clean_pdf_text(page.extract_text() or "") for page in reader.pages]
+    )
     outline = _pdf_outline(reader)
 
     docs = []
@@ -126,8 +130,7 @@ def _sections_to_documents(
     title: str | None,
 ) -> list[Document]:
     sections = _split_sections(text)
-    h1 = next((s[0][0] for s in sections if s[0] and len(s[0]) == 1), None)
-    doc_title = title or h1 or path.stem
+    doc_title = title or _first_h1(text) or path.stem
     docs = []
     for section_path, anchor, body in sections:
         body = normalize_whitespace(body)
@@ -179,11 +182,25 @@ def _split_sections(text: str) -> list[tuple[tuple[str, ...], str | None, str]]:
         heading, anchor = split_heading_anchor(match.group(2))
         while stack and stack[-1][0] >= level:
             stack.pop()
-        stack.append((level, heading))
+        stack.append((level, plain_heading(heading)))
+        # The body keeps the heading's Markdown; section names and titles use plain text.
         current = [f"{match.group(1)} {heading}"]
     flush()
     # A body that is only its heading line carries no content of its own.
     return [s for s in sections if s[2].strip() and not _is_heading_only(s[2])]
+
+
+def _first_h1(text: str) -> str | None:
+    """Plain text of the first '# ' heading outside code, even if its section is empty."""
+    in_code = False
+    for line in text.split("\n"):
+        if FENCE.match(line):
+            in_code = not in_code
+            continue
+        match = None if in_code else HEADING.match(line)
+        if match and len(match.group(1)) == 1:
+            return plain_heading(split_heading_anchor(match.group(2))[0])
+    return None
 
 
 def _is_heading_only(body: str) -> bool:
@@ -241,7 +258,7 @@ def _pdf_outline(reader: PdfReader) -> list[tuple[int, tuple[str, ...]]]:
             if isinstance(item, list):
                 walk(item, last)
                 continue
-            title = re.sub(r"\s+", " ", item.title or "").strip()
+            title = re.sub(r"\s+", " ", clean_pdf_text(item.title or "")).strip()
             # Some bookmarks are bare numbers ("1.") that name nothing.
             if len(title.rstrip(".")) < 3:
                 continue
