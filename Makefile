@@ -1,4 +1,4 @@
-.PHONY: setup run test test-slow lint format ingest inspect download-corpus eval docker-build
+.PHONY: setup run test test-slow lint format ingest inspect compare download-corpus eval docker-build
 
 # uv creates .venv and installs the exact versions in uv.lock.
 setup:
@@ -30,6 +30,9 @@ ingest:
 
 inspect:
 	uv run python scripts/inspect_index.py
+
+compare:
+	uv run python scripts/compare_modes.py
 
 download-corpus:
 	uv run python scripts/download_corpus.py

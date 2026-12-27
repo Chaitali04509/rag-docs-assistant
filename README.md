@@ -18,6 +18,7 @@ To build the corpus (not redistributed in this repo; see [docs/DECISIONS.md](doc
 make download-corpus   # fetch pinned files into data/raw/ and verify checksums
 make ingest            # load, clean, chunk, embed and index; MODE=full to rebuild
 make inspect           # chunk sizes, samples and top results for the seed questions
+make compare           # retrieval modes side by side on the seed questions
 ```
 
 Copy `.env.example` to `.env` and fill in the keys before using features that call the LLM.

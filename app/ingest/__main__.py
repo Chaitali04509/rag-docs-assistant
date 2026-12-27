@@ -17,13 +17,13 @@ from app.ingest.indexer import Indexer
 from app.ingest.pipeline import Mode, run_ingest, summary_table
 from app.ingest.registry import Registry
 from app.ingest.sources import SourceCatalog
-from app.retrieval.embeddings import Embedder, SentenceTransformerEmbedder
+from app.retrieval.embeddings import Embedder
+from app.retrieval.factory import load_bm25, make_embedder
 from app.retrieval.vector_store import VectorStore
 
 
 def default_embedder() -> Embedder:
-    s = get_settings()
-    return SentenceTransformerEmbedder(s.embed_model, s.embed_device, s.embed_batch_size)
+    return make_embedder(get_settings())
 
 
 def main(
@@ -64,7 +64,10 @@ def main(
         on_remove=indexer.remove,
         on_documents=indexer.index,
     )
+    # Keep the BM25 cache in step with the chunks (it rebuilds only if they changed).
+    bm25 = load_bm25(store, Path(settings.bm25_path))
     print(summary_table(registry, report))
+    print(f"BM25: {len(bm25.ids)} chunks in {settings.bm25_path}")
     elapsed = time.perf_counter() - started
     print(f"Index: {store.count()} chunks in {args.chroma_dir} ({elapsed:.1f} s)")
     print(f"Registry: {args.registry}")

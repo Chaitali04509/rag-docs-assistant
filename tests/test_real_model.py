@@ -50,3 +50,17 @@ def test_embeddings_are_normalized_and_rank_sensibly(embedder) -> None:
     query = embedder.embed_query("how do I pin fastapi")
     scores = [sum(q * d for q, d in zip(query, vec, strict=True)) for vec in vectors]
     assert scores[0] > scores[1]
+
+
+def test_reranker_fits_our_chunks_and_ranks_sensibly() -> None:
+    from app.retrieval.rerank import CrossEncoderReranker
+
+    settings = Settings(_env_file=None)
+    reranker = CrossEncoderReranker(settings.rerank_model, device="cpu")
+    # A 450-token chunk plus a question must fit the reranker without truncation.
+    assert reranker.max_length >= settings.chunk_cap_tokens + 40
+    scores = reranker.score(
+        "how do I run code after returning a response",
+        ["Background tasks run after returning a response.", "Bananas are yellow."],
+    )
+    assert scores[0] > scores[1]

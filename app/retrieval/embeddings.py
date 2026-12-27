@@ -55,6 +55,7 @@ class SentenceTransformerEmbedder:
         self.model_name = model_name
         self.device = select_device(device)
         self.batch_size = batch_size
+        # None means "use the model's recommended instruction"; "" turns it off.
         if query_instruction is None:
             query_instruction = BGE_QUERY_INSTRUCTION if "bge" in model_name.lower() else ""
         self.query_instruction = query_instruction

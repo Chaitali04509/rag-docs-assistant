@@ -94,6 +94,23 @@ class VectorStore:
                 metadatas=[chunk_metadata(c) for c in batch],
             )
 
+    def all_texts(self) -> tuple[list[str], list[str]]:
+        """Every chunk id and text, for building the BM25 index."""
+        data = self.collection.get(include=["documents"])
+        return list(data["ids"]), list(data["documents"])
+
+    def get(self, ids: list[str]) -> dict[str, tuple[str, dict[str, Any]]]:
+        """Text and metadata for the given chunk ids (missing ids are skipped)."""
+        if not ids:
+            return {}
+        data = self.collection.get(ids=ids, include=["documents", "metadatas"])
+        return {
+            cid: (doc, dict(meta))
+            for cid, doc, meta in zip(
+                data["ids"], data["documents"], data["metadatas"], strict=True
+            )
+        }
+
     def delete_document(self, doc_id: str) -> int:
         existing = self.count_document(doc_id)
         if existing:
