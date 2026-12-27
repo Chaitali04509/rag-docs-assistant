@@ -16,9 +16,10 @@ Done:
 - `.env.example` and `app/config.py` (pydantic-settings).
 - pre-commit with ruff, and a GitHub Actions CI workflow that runs lint and tests on every pull request.
 - `GET /health` with a test.
+- Branch protection on `main`: pull request required, `lint-and-test` must pass, applies to admins, no force pushes.
+- `make setup && make test` verified on a fresh clone; CI green on PR #1.
 
 Still to do before Phase 0 is closed:
-- Branch protection on `main` (pull request required, CI must pass).
-- First pull request merged with CI green.
+- Merge PR #1.
 
 Next step: Phase 1 (ingestion), once the owner confirms the Phase 0 exit criteria.
