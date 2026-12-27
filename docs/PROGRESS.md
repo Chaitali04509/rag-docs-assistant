@@ -78,4 +78,6 @@ Reranker input length: max 486 tokens over all seed-question × chunk pairs, lim
 
 Smoke test on the seed questions (not tuning; the choice is made in Phase 6, D-020). Expected sources in the top 5, counting both sides of the two-source questions, out of 9 answerable questions: vector 9, bm25 6, hybrid 8, hybrid + rerank 7; with the instruction off, vector 8 and hybrid 8. Median latency on the M5 after model load: bm25 2 ms, vector 5 ms, hybrid 7 ms, hybrid + rerank 98 ms.
 
+BM25 review before merge: switched to Lucene's idf, because rank_bm25's floor made very common words outweigh rarer ones (D-022). The smoke-test expected-source results are unchanged. The CSF 2.0 misses (bm25, hybrid + rerank, vector without the instruction) all come from the adjacent-chunk collapse dropping the p.8 chunk that holds the answer. The collapse rule needs the owner's decision.
+
 Next step: Phase 4 (generation), once the owner confirms the Phase 3 exit criteria.

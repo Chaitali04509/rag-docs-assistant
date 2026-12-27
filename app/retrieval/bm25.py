@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 
@@ -32,6 +33,20 @@ def tokenize(text: str) -> list[str]:
     return tokens
 
 
+class LuceneBM25(BM25Okapi):
+    """BM25Okapi with Lucene's idf: log(1 + (N - n + 0.5) / (n + 0.5)).
+
+    Plain BM25Okapi gives terms found in more than half the chunks a floor of
+    0.25 x the mean idf, so 'the' (663 of 689 chunks) outweighed 'ai' (182). Lucene's
+    idf is always positive and falls as a term gets more common (D-022).
+    """
+
+    def _calc_idf(self, nd: dict[str, int]) -> None:
+        n_docs = self.corpus_size
+        self.idf = {w: math.log(1 + (n_docs - n + 0.5) / (n + 0.5)) for w, n in nd.items()}
+        self.average_idf = sum(self.idf.values()) / len(self.idf)
+
+
 def fingerprint(ids: list[str]) -> str:
     return hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest()
 
@@ -42,7 +57,7 @@ class BM25Index:
         self.tokens = tokens
         self.fingerprint = fingerprint(ids)
         # rank_bm25 cannot handle an empty corpus.
-        self._bm25 = BM25Okapi(tokens) if ids else None
+        self._bm25 = LuceneBM25(tokens) if ids else None
 
     @classmethod
     def from_texts(cls, ids: list[str], texts: list[str]) -> BM25Index:

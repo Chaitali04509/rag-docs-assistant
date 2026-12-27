@@ -57,3 +57,16 @@ def test_empty_index_and_round_trip(tmp_path: Path) -> None:
     assert loaded is not None and loaded.fingerprint == index.fingerprint
     assert loaded.search("pin fastapi", 1) == index.search("pin fastapi", 1)
     assert BM25Index.load(tmp_path / "missing.json") is None
+
+
+def test_idf_falls_as_terms_get_more_common() -> None:
+    # 'a' is in 9 of 10 chunks, 'b' in 4, 'c' in 1. A term in most chunks must never
+    # outweigh a rarer one (plain BM25Okapi floors 'a' at 0.25 x mean idf, above 'b').
+    texts = [f"a filler{i}" for i in range(5)] + [f"a b filler{i}" for i in range(5, 9)]
+    texts.append("b c")
+    index = BM25Index.from_texts([str(i) for i in range(10)], texts)
+    idf = index._bm25.idf
+    assert 0 < idf["a"] < idf["b"] < idf["c"]
+    # Equal-length chunks: matching only the rarer term must score higher.
+    scores = dict(index.search("a b", 10))
+    assert scores["5"] > scores["0"]  # 'a b' beats 'a' alone
