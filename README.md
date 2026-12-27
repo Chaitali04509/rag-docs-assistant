@@ -21,3 +21,8 @@ make inspect           # chunk sizes, samples and top results for the seed quest
 ```
 
 Copy `.env.example` to `.env` and fill in the keys before using features that call the LLM.
+
+## Limitations
+
+- **No code examples from the FastAPI docs.** Many FastAPI pages pull their code from separate `docs_src` files through include markers (`{* … *}`). Those files are not part of the corpus, so the markers are removed during cleaning and some chunks refer to "the example above" without it. The prose still answers most questions, but answers that would quote code are thinner. Resolving the includes is an option if the Phase 6 failure analysis shows it matters.
+- **Some NIST chunks are reference tables.** Parts of SP 800-218 are lists of cross-reference IDs (ISO, OWASP and similar mappings) with no explanatory text, and they can rank for SSDF-related queries.
