@@ -86,18 +86,41 @@ def test_bad_file_fails_alone(corpus: Path, tmp_path: Path) -> None:
     assert report.count(Status.NEW) == 4
 
 
-def test_cli_prints_summary(corpus: Path, tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
-    args = ["--path", str(corpus), "--registry", str(tmp_path / "reg.json")]
-    assert main([*args, "--mode", "full", "--manifest", str(tmp_path / "missing.json")]) == 0
+def test_cli_prints_summary(
+    corpus: Path, tmp_path: Path, capsys: pytest.CaptureFixture, fake_embedder
+) -> None:
+    args = [
+        "--path", str(corpus),
+        "--registry", str(tmp_path / "reg.json"),
+        "--chroma-dir", str(tmp_path / "chroma"),
+    ]  # fmt: skip
+    make = lambda: fake_embedder  # noqa: E731
+    assert main([*args, "--mode", "full", "--manifest", str(tmp_path / "x.json")], make) == 0
     out = capsys.readouterr().out
-    assert "Characters" in out and "total" in out and "new 4" in out
+    assert "Chunks" in out and "total" in out and "new 4" in out and "Index: " in out
 
-    assert main([*args, "--mode", "incremental"]) == 0
+    assert main([*args, "--mode", "incremental"], make) == 0
     assert "unchanged 4" in capsys.readouterr().out
 
 
-def test_cli_rejects_missing_folder(tmp_path: Path) -> None:
-    assert main(["--path", str(tmp_path / "nope")]) == 2
+def test_cli_rebuilds_when_index_is_missing(
+    corpus: Path, tmp_path: Path, capsys: pytest.CaptureFixture, fake_embedder
+) -> None:
+    args = ["--path", str(corpus), "--registry", str(tmp_path / "reg.json"),
+            "--chroma-dir", str(tmp_path / "chroma")]  # fmt: skip
+    make = lambda: fake_embedder  # noqa: E731
+    assert main(args, make) == 0
+    capsys.readouterr()
+
+    # Same registry, but an empty index folder (as if data/index/chroma were deleted).
+    args[-1] = str(tmp_path / "empty-chroma")
+    assert main(args, make) == 0
+    out = capsys.readouterr().out
+    assert "rebuilding from scratch" in out and "reprocessed 4" in out
+
+
+def test_cli_rejects_missing_folder(tmp_path: Path, fake_embedder) -> None:
+    assert main(["--path", str(tmp_path / "nope")], lambda: fake_embedder) == 2
 
 
 def test_new_cleaning_version_reprocesses_then_settles(

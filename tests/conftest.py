@@ -77,3 +77,39 @@ def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     make_pdf(root / "standard.pdf")
     monkeypatch.chdir(tmp_path)
     return root
+
+
+class FakeEmbedder:
+    """Deterministic stand-in for the real model: hashed bag of words, one token per word.
+
+    Keeps tests fast and offline. The real model is covered by tests marked slow.
+    """
+
+    model_name = "fake-embedder"
+    dimension = 64
+    max_seq_length = 512
+
+    def count_tokens(self, text: str) -> int:
+        return len(text.split()) + 2  # +2 mirrors [CLS] and [SEP]
+
+    def _vector(self, text: str) -> list[float]:
+        import hashlib
+        import math
+
+        vec = [0.0] * self.dimension
+        for word in text.lower().split():
+            digest = hashlib.md5(word.strip(".,:;!?()`*").encode()).digest()
+            vec[digest[0] % self.dimension] += 1.0
+        norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+        return [v / norm for v in vec]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._vector(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._vector(text)
+
+
+@pytest.fixture
+def fake_embedder() -> FakeEmbedder:
+    return FakeEmbedder()
